@@ -11,11 +11,7 @@
 				<LoadingIndicator class="w-4 h-4" />
 			</template>
 			<template v-else>
-				<img
-					:src="localeConfig.flagUrlSvg"
-					:alt="localeConfig.name"
-					class="w-5 h-3.5 sm:w-6 sm:h-4 object-cover rounded-sm shadow-sm"
-				/>
+				<LanguageBadge :config="localeConfig" />
 				<span class="hidden sm:inline text-xs sm:text-sm">{{
 					localeConfig.nativeName
 				}}</span>
@@ -55,10 +51,8 @@
 						]"
 						role="menuitem"
 					>
-						<img
-							:src="config.flagUrlSvg"
-							:alt="config.name"
-							class="w-6 h-4 object-cover rounded-sm shadow-sm"
+						<LanguageBadge
+							:config="config"
 							:class="config.dir === 'rtl' ? 'ms-3' : 'me-3'"
 						/>
 						<span
@@ -85,7 +79,7 @@
  * @description Dropdown component for switching application locale.
  *
  * Features:
- * - Displays current locale with flag and native name
+ * - Displays current locale with its short symbol and native name
  * - Animated dropdown with available locales
  * - RTL-aware layout (adapts direction based on locale)
  * - Loading state during language change
@@ -96,6 +90,7 @@
  */
 import { ref, onMounted, onUnmounted } from "vue";
 import { FeatherIcon, LoadingIndicator } from "frappe-ui";
+import LanguageBadge from "@/components/common/LanguageBadge.vue";
 import { useLocale } from "@/composables/useLocale";
 
 // Locale state from composable

@@ -78,11 +78,7 @@
 					</svg>
 					<span class="flex-1">{{ __("Language") }}</span>
 					<div class="flex items-center gap-2">
-						<img
-							:src="supportedLocales[locale]?.flagUrlSvg"
-							:alt="supportedLocales[locale]?.name"
-							class="w-5 h-3.5 object-cover rounded-sm shadow-sm"
-						/>
+						<LanguageBadge :config="supportedLocales[locale]" />
 						<svg
 							class="w-4 h-4 text-gray-400 transition-transform"
 							:class="{ 'rotate-180': showLanguageDropdown }"
@@ -113,11 +109,7 @@
 								: 'text-gray-600 hover:bg-gray-100'
 						"
 					>
-						<img
-							:src="config.flagUrlSvg"
-							:alt="config.name"
-							class="w-5 h-3.5 object-cover rounded-sm shadow-sm ms-6"
-						/>
+						<LanguageBadge :config="config" class="ms-6" />
 						<span class="flex-1">{{ config.nativeName }}</span>
 						<svg
 							v-if="locale === code"
@@ -160,6 +152,7 @@
 
 <script setup>
 import { computed, h, onMounted, onUnmounted, ref, watch } from "vue";
+import LanguageBadge from "@/components/common/LanguageBadge.vue";
 import { useLocale } from "@/composables/useLocale";
 
 // Avatar Sub-component

@@ -18,42 +18,30 @@ const ALLOWED_LOCALES_KEY = "pos_next_allowed_locales";
 /** Track if initial language fetch from server has been attempted */
 let serverLanguageFetched = false;
 
-// Get flag URL from flagcdn.com
-function getFlagUrl(countryCode) {
-	if (!countryCode) return null;
-	return `https://flagcdn.com/h24/${countryCode.toLowerCase()}.png`;
-}
-
-// Get flag SVG URL from flagcdn.com
-function getFlagUrlSvg(countryCode) {
-	if (!countryCode) return null;
-	return `https://flagcdn.com/${countryCode.toLowerCase()}.svg`;
-}
-
 // Supported languages configuration
 export const SUPPORTED_LOCALES = {
 	en: {
 		name: "English",
 		nativeName: "English",
-		countryCode: "us",
+		shortLabel: "EN",
 		dir: "ltr",
 	},
 	ar: {
 		name: "Arabic",
 		nativeName: "العربية",
-		countryCode: "eg",
+		shortLabel: "ع",
 		dir: "rtl",
 	},
 	id: {
 		name: "Indonesian",
 		nativeName: "Bahasa",
-		countryCode: "id",
+		shortLabel: "ID",
 		dir: "ltr",
 	},
 	"pt-br": {
 		name: "Portuguese (Brazil)",
 		nativeName: "Portugues (Brasil)",
-		countryCode: "br",
+		shortLabel: "PT",
 		dir: "ltr",
 	},
 };
@@ -164,14 +152,7 @@ export function useLocale() {
 	const locale = computed(() => currentLocale.value);
 	const dir = computed(() => currentDir.value);
 	const isRTL = computed(() => currentDir.value === "rtl");
-	const localeConfig = computed(() => {
-		const config = SUPPORTED_LOCALES[locale.value] || SUPPORTED_LOCALES.en;
-		return {
-			...config,
-			flagUrl: getFlagUrl(config.countryCode),
-			flagUrlSvg: getFlagUrlSvg(config.countryCode),
-		};
-	});
+	const localeConfig = computed(() => SUPPORTED_LOCALES[locale.value] || SUPPORTED_LOCALES.en);
 
 	/**
 	 * Change application language
@@ -292,7 +273,7 @@ export function useLocale() {
 		initLocale();
 	});
 
-	// Build supported locales with flag URLs, filtered by allowed locales from POS Settings
+	// Build supported locales, filtered by allowed locales from POS Settings
 	const supportedLocales = computed(() => {
 		const result = {};
 		const allowed = allowedLocales.value;
@@ -300,11 +281,7 @@ export function useLocale() {
 		for (const [code, config] of Object.entries(SUPPORTED_LOCALES)) {
 			// If allowed locales are set, filter by them; otherwise show all
 			if (allowed === null || allowed.length === 0 || allowed.includes(code)) {
-				result[code] = {
-					...config,
-					flagUrl: getFlagUrl(config.countryCode),
-					flagUrlSvg: getFlagUrlSvg(config.countryCode),
-				};
+				result[code] = config;
 			}
 		}
 		return result;
