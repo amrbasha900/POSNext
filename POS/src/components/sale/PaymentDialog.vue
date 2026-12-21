@@ -2725,8 +2725,8 @@ async function loadPaymentMethods() {
 			// Load from server when online; a failed request (offline not detected yet,
 			// e.g. right after an offline start) falls back to the cache
 			await paymentMethodsResource.fetch().catch(loadCachedPaymentMethods);
-			// Receivable accounts for "Pay on Receivable Account" (online only)
-			receivableAccountsResource.fetch();
+			// "Pay on Receivable Account" is off: the server ignores the chosen account
+			// (it never reaches debit_to), so its buttons must not be offered here.
 		}
 	} catch (error) {
 		log.error("Error loading payment methods:", error);
