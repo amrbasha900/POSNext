@@ -90,6 +90,17 @@ body {
 }
 
 /*
+ * Shift closing: scroll inside the dialog, not on the overlay. A press on the
+ * overlay's scrollbar counts as an outside click and closes the dialog, losing
+ * the amounts already entered.
+ */
+.dialog-overlay .dialog-content:has(.shift-closing-body) {
+	max-height: calc(100vh - 6rem);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+
+/*
  * frappe-ui Select portals to document.body and copies SelectContent's
  * z-[100] onto a position:fixed wrapper. POS overlays sit at z-300+, so
  * the option list otherwise opens behind the dialog.
