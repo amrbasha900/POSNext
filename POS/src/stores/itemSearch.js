@@ -1864,6 +1864,18 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 	}
 
 	async function searchByBarcode(barcode) {
+		if (isOffline()) {
+			const wanted = barcode.toLowerCase();
+			const cached = await offlineWorker.searchCachedItems(barcode, 10);
+			const item = cached?.find(
+				(i) =>
+					i.item_code?.toLowerCase() === wanted ||
+					i.barcodes?.some((b) => String(b?.barcode ?? b).toLowerCase() === wanted)
+			);
+			// The cache does not know which unit the barcode is for: let the cashier pick it
+			return item ? { ...item, _pickUom: item.item_uoms?.length > 0 } : null;
+		}
+
 		try {
 			if (!posProfile.value) {
 				log.error("No POS Profile set in store");

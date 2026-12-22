@@ -1966,8 +1966,8 @@ async function handleShiftClosed() {
 }
 
 function handleItemSelected(item, autoAdd = false) {
-	// Auto-add mode
-	if (autoAdd) {
+	// A scanned item goes straight to the cart, unless the cashier must pick a variant, batch or serial
+	if (autoAdd && !item.has_variants && !item.has_batch_no && !item.has_serial_no) {
 		try {
 			// Check if item has resolved barcode data (weighted/priced)
 			if (item.resolved_qty && item.resolved_barcode_type) {

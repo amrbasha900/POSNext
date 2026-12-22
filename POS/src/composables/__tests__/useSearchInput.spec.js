@@ -30,7 +30,6 @@ function setup({ results = [chipsy], barcodeItem = null } = {}) {
 		itemStore,
 		onItemFound,
 		showWarning,
-		isAnyDialogOpen: { value: false },
 	});
 	const input = document.createElement("input");
 	document.body.appendChild(input);
@@ -107,5 +106,38 @@ describe("useSearchInput keyboard navigation", () => {
 		press("Escape");
 		expect(itemStore.searchTerm).toBe("");
 		expect(input.value).toBe("");
+	});
+});
+
+describe("useSearchInput barcode field", () => {
+	const enter = (search, value) => {
+		const field = document.createElement("input");
+		field.value = value;
+		field.addEventListener("keydown", search.handleBarcodeKeyDown);
+		field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
+		return field;
+	};
+
+	it("adds the item directly and clears itself for the next code", async () => {
+		const { search, onItemFound } = setup({ barcodeItem: lays });
+		const field = enter(search, "6221 ");
+		expect(field.value).toBe("");
+		await vi.waitFor(() => expect(onItemFound).toHaveBeenCalledWith(lays, true));
+	});
+
+	it("leaves a name search in progress untouched", async () => {
+		const { search, onItemFound, input, itemStore, type } = setup({ barcodeItem: lays });
+		type("chips");
+		search.addBarcode("6221");
+		await vi.waitFor(() => expect(onItemFound).toHaveBeenCalledWith(lays, true));
+		expect(input.value).toBe("chips");
+		expect(itemStore.searchTerm).toBe("chips");
+	});
+
+	it("asks for the unit when the offline cache cannot tell it", async () => {
+		const box = { ...lays, _pickUom: true };
+		const { search, onItemFound } = setup({ barcodeItem: box });
+		search.addBarcode("6221");
+		await vi.waitFor(() => expect(onItemFound).toHaveBeenCalledWith(box, false));
 	});
 });

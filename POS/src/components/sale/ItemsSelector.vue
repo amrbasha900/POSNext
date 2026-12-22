@@ -111,66 +111,17 @@
 			</div>
 		</div>
 
-		<!-- Search Bar with Barcode Scanner and View Controls -->
+		<!-- Barcode field, name search and view controls -->
 		<div class="px-1.5 sm:px-3 py-1.5 bg-white border-b border-gray-200">
 			<div class="flex items-center gap-1.5 sm:gap-2">
-				<div class="flex-1 relative min-w-0">
-					<!-- Search Icon -->
-					<div
-						class="absolute inset-y-0 start-0 ps-2 sm:ps-3 flex items-center pointer-events-none"
-					>
-						<svg
-							class="h-4 w-4 text-gray-500"
-							fill="none"
-							stroke="currentColor"
-							viewBox="0 0 24 24"
-						>
-							<path
-								stroke-linecap="round"
-								stroke-linejoin="round"
-								stroke-width="2"
-								d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
-							/>
-						</svg>
-					</div>
-					<!-- Search Input -->
-					<input
-						id="item-search"
-						name="item-search"
-						ref="searchInputRef"
-						:value="searchTerm"
-						@input="handleSearchInput"
-						@keydown="handleKeyDown"
-						@click="handleSearchClick"
-						type="text"
-						spellcheck="false"
-						autocomplete="off"
-						:placeholder="searchPlaceholder"
-						:class="[
-							'w-full min-h-target text-pos-sm text-pos-ink placeholder:text-gray-500 border rounded-lg px-2 sm:px-3 py-2 ps-8 sm:ps-10 pe-36 sm:pe-36 text-ellipsis focus:outline-none transition-all',
-							searchTerm
-								? 'pe-[calc(var(--pos-target)_*_3_+_0.75rem)]'
-								: 'pe-[calc(var(--pos-target)_*_2_+_2.5rem)]',
-							autoAddEnabled
-								? 'border-blue-400 bg-blue-50 focus:ring-2 focus:ring-blue-500 focus:border-transparent'
-								: scannerEnabled
-								? 'border-green-400 bg-green-50 focus:ring-2 focus:ring-green-500 focus:border-transparent'
-								: 'border-gray-300 focus:ring-2 focus:ring-blue-500 focus:border-transparent',
-						]"
-						:aria-label="__('Search items')"
-					/>
-					<!-- Clear, F4 hint, barcode scan icon and auto-add toggle -->
-					<div class="absolute inset-y-0 end-0 pe-0.5 flex items-center gap-0.5">
-						<button
-							v-if="searchTerm"
-							type="button"
-							class="flex items-center justify-center min-h-target min-w-target rounded-md text-gray-500 hover:text-pos-ink hover:bg-gray-100 pos-focus"
-							:title="__('Clear search')"
-							:aria-label="__('Clear search')"
-							@click="clearSearchAndResetInput"
+				<!-- The two fields sit side by side and stack when the pane is narrow -->
+				<div class="flex-1 min-w-0 flex flex-wrap gap-1.5 sm:gap-2">
+					<div class="relative min-w-0 flex-[1_1_9.5rem]">
+						<div
+							class="absolute inset-y-0 start-0 ps-2 sm:ps-3 flex items-center pointer-events-none"
 						>
 							<svg
-								class="w-4 h-4"
+								class="h-[18px] w-[18px] text-green-700"
 								fill="none"
 								stroke="currentColor"
 								viewBox="0 0 24 24"
@@ -180,71 +131,32 @@
 									stroke-linecap="round"
 									stroke-linejoin="round"
 									stroke-width="2"
-									d="M6 18L18 6M6 6l12 12"
-								/>
-							</svg>
-						</button>
-						<kbd
-							v-else
-							class="hidden sm:inline-block px-1.5 py-0.5 me-1 rounded border border-gray-300 bg-white text-xs font-medium text-gray-600 tabular-nums"
-							dir="ltr"
-							:title="__('Press F4 to focus search')"
-							>F4</kbd
-						>
-						<button
-							@click="toggleBarcodeScanner"
-							:class="[
-								'flex items-center justify-center min-h-target min-w-target rounded-md transition-[background-color] duration-75 touch-manipulation pos-focus',
-								scannerEnabled
-									? 'bg-green-100 hover:bg-green-200 active:bg-green-300 text-green-700'
-									: 'hover:bg-gray-100 active:bg-gray-200 text-gray-600',
-							]"
-							:title="
-								scannerEnabled
-									? __('Barcode Scanner: ON (Click to disable)')
-									: __('Barcode Scanner: OFF (Click to enable)')
-							"
-							:aria-label="
-								scannerEnabled
-									? __('Disable barcode scanner')
-									: __('Enable barcode scanner')
-							"
-						>
-							<svg
-								class="w-[18px] h-[18px]"
-								fill="none"
-								stroke="currentColor"
-								viewBox="0 0 24 24"
-							>
-								<path
-									stroke-linecap="round"
-									stroke-linejoin="round"
-									stroke-width="2"
 									d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"
 								/>
 							</svg>
-						</button>
-						<button
-							@click="toggleAutoAdd"
-							:class="[
-								'flex items-center justify-center min-h-target min-w-target rounded-md transition-[background-color] duration-75 touch-manipulation pos-focus',
-								autoAddEnabled
-									? 'bg-blue-100 hover:bg-blue-200 active:bg-blue-300 text-blue-700'
-									: 'hover:bg-gray-100 active:bg-gray-200 text-gray-600',
-							]"
-							:title="
-								autoAddEnabled
-									? __('Auto-Add: ON - Press Enter to add items to cart')
-									: __(
-											'Auto-Add: OFF - Click to enable automatic cart addition on Enter'
-									  )
-							"
-							:aria-label="
-								autoAddEnabled ? __('Disable auto-add') : __('Enable auto-add')
-							"
+						</div>
+						<!-- Barcode field: scans land in the cart from any focus; this is for typing one -->
+						<input
+							id="item-barcode"
+							name="item-barcode"
+							ref="barcodeInputRef"
+							@keydown="handleBarcodeKeyDown"
+							type="text"
+							spellcheck="false"
+							autocomplete="off"
+							:placeholder="__('Barcode')"
+							:title="__('Scan at any time, or type a barcode and press Enter')"
+							:aria-label="__('Barcode')"
+							class="w-full min-h-target text-pos-sm text-pos-ink placeholder:text-gray-500 border border-green-500 bg-green-50 rounded-lg py-2 ps-8 sm:ps-10 pe-2 text-ellipsis focus:outline-none focus:ring-2 focus:ring-green-600 focus:border-transparent transition-all"
+						/>
+					</div>
+					<div class="relative min-w-0 flex-[2_1_11rem]">
+						<!-- Search Icon -->
+						<div
+							class="absolute inset-y-0 start-0 ps-2 sm:ps-3 flex items-center pointer-events-none"
 						>
 							<svg
-								class="w-4 h-4"
+								class="h-4 w-4 text-gray-500"
 								fill="none"
 								stroke="currentColor"
 								viewBox="0 0 24 24"
@@ -253,10 +165,59 @@
 									stroke-linecap="round"
 									stroke-linejoin="round"
 									stroke-width="2"
-									d="M12 4v16m8-8H4"
+									d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
 								/>
 							</svg>
-						</button>
+						</div>
+						<!-- Search Input -->
+						<input
+							id="item-search"
+							name="item-search"
+							ref="searchInputRef"
+							:value="searchTerm"
+							@input="handleSearchInput"
+							@keydown="handleKeyDown"
+							@click="handleSearchClick"
+							type="text"
+							spellcheck="false"
+							autocomplete="off"
+							:placeholder="__('Search by item name or code')"
+							class="w-full min-h-target text-pos-sm text-pos-ink placeholder:text-gray-500 border border-gray-300 rounded-lg py-2 ps-8 sm:ps-10 pe-12 text-ellipsis focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all"
+							:aria-label="__('Search items')"
+						/>
+						<!-- Clear button or F4 hint -->
+						<div class="absolute inset-y-0 end-0 pe-0.5 flex items-center gap-0.5">
+							<button
+								v-if="searchTerm"
+								type="button"
+								class="flex items-center justify-center min-h-target min-w-target rounded-md text-gray-500 hover:text-pos-ink hover:bg-gray-100 pos-focus"
+								:title="__('Clear search')"
+								:aria-label="__('Clear search')"
+								@click="clearSearchAndResetInput"
+							>
+								<svg
+									class="w-4 h-4"
+									fill="none"
+									stroke="currentColor"
+									viewBox="0 0 24 24"
+									aria-hidden="true"
+								>
+									<path
+										stroke-linecap="round"
+										stroke-linejoin="round"
+										stroke-width="2"
+										d="M6 18L18 6M6 6l12 12"
+									/>
+								</svg>
+							</button>
+							<kbd
+								v-else
+								class="hidden sm:inline-block px-1.5 py-0.5 me-1 rounded border border-gray-300 bg-white text-xs font-medium text-gray-600 tabular-nums"
+								dir="ltr"
+								:title="__('Press F4 to focus search')"
+								>F4</kbd
+							>
+						</div>
 					</div>
 				</div>
 				<div class="flex items-center gap-0.5 bg-gray-100 rounded-lg p-0.5 flex-shrink-0">
@@ -1018,10 +979,12 @@ import LazyImage from "@/components/common/LazyImage.vue";
 import ItemsPagination from "@/components/sale/ItemsPagination.vue";
 import WarehouseAvailabilityDialog from "@/components/sale/WarehouseAvailabilityDialog.vue";
 import { useItemSearchStore } from "@/stores/itemSearch";
+import { usePOSUIStore } from "@/stores/posUI";
 import { usePOSSettingsStore } from "@/stores/posSettings";
 import { useStock } from "@/composables/useStock";
 import { useItemsViewMode } from "@/composables/useItemsViewMode";
 import { session } from "@/data/session";
+import { useBarcodeScanner } from "@/composables/useBarcodeScanner";
 import { useDialogState } from "@/composables/useDialogState";
 import { useSearchInput } from "@/composables/useSearchInput";
 import { DEFAULT_CURRENCY, formatCurrency as formatCurrencyUtil } from "@/utils/currency";
@@ -1064,6 +1027,7 @@ const { isAnyDialogOpen } = useDialogState();
 
 // Use Pinia store
 const itemStore = useItemSearchStore();
+const uiStore = usePOSUIStore();
 const {
 	filteredItems,
 	searchTerm,
@@ -1084,22 +1048,36 @@ const {
 // Search input composable — owns search/scanner state, timers, concurrency
 const {
 	searchInputRef,
-	scannerEnabled,
-	autoAddEnabled,
+	barcodeInputRef,
 	handleSearchInput,
 	handleKeyDown,
 	handleSearchClick,
-	toggleBarcodeScanner,
-	toggleAutoAdd,
+	handleBarcodeKeyDown,
 	focusSearchInput,
 	clearSearchAndResetInput,
 	highlightedCode: searchHighlightedCode = ref(null),
-	cleanup: cleanupSearchInput,
+	addBarcode,
 } = useSearchInput({
 	itemStore,
 	onItemFound: selectItem,
 	showWarning,
-	isAnyDialogOpen,
+});
+
+// Scans are caught wherever the focus is, except while something covers the sale screen
+useBarcodeScanner({
+	getMode: (target) => {
+		// The payment keypad would read a scan as an amount; its text fields may be scanned into
+		if (uiStore.showPaymentDialog && !target.closest?.("input, textarea")) return "block";
+		const covered =
+			isAnyDialogOpen.value ||
+			[...document.querySelectorAll(".fixed.inset-0")].some(
+				(el) => el.getClientRects().length > 0
+			);
+		return covered ? "off" : "add";
+	},
+	onScan: addBarcode,
+	onBlocked: (barcode) =>
+		showWarning(__("«{0}» was not added. Close the payment window, then scan it.", [barcode])),
 });
 
 // Keyboard-highlighted result: the parent's prop wins, else the search composable's
@@ -1158,12 +1136,6 @@ const totalPages = computed(() => {
 	return Math.ceil(filteredItems.value.length / itemsPerPage.value);
 });
 
-const SEARCH_PLACEHOLDERS = Object.freeze({
-	auto: __("Auto-Add ON - Type or scan barcode"),
-	scanner: __("Scanner ON - Enable Auto for automatic addition"),
-	default: __("Search by item code, name, item group or scan barcode"),
-});
-
 // Sort configuration
 const BASE_SORT_OPTIONS = Object.freeze([
 	{
@@ -1207,19 +1179,6 @@ const SORT_ICONS = Object.freeze({
 	inactive: "M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4",
 });
 
-const searchMode = computed(() => {
-	if (autoAddEnabled.value) {
-		return "auto";
-	}
-
-	if (scannerEnabled.value) {
-		return "scanner";
-	}
-
-	return "default";
-});
-
-const searchPlaceholder = computed(() => SEARCH_PLACEHOLDERS[searchMode.value]);
 const isBrandSortActive = computed(() => sortBy.value === "brand");
 const sortOptions = computed(() => {
 	// Context switcher:
@@ -1370,7 +1329,6 @@ onUnmounted(() => {
 	// Clear handlers and timers
 	optimizedClickHandlers.clear();
 	chipResizeObserver?.disconnect();
-	cleanupSearchInput();
 
 	// Remove click outside listener for sort dropdown
 	document.removeEventListener("click", handleClickOutside);
