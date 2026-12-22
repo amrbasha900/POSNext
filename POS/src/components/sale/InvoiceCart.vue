@@ -1156,17 +1156,21 @@
 									</h4>
 									<div class="flex-shrink-0 tabular-nums min-[1100px]:text-end">
 										<div class="text-base font-bold text-[#1d2433]">
-											{{ formatCurrency(getLineAmount(item)) }}
+											{{ formatCurrency(getLineTotal(item)) }}
 										</div>
 										<div
 											v-if="lineSaving(item) > 0"
 											class="text-xs text-gray-500 line-through"
 										>
-											{{
-												formatCurrency(
-													getLineAmount(item) + lineSaving(item)
-												)
-											}}
+											{{ formatCurrency(getLineTotalBeforeSaving(item)) }}
+										</div>
+										<div
+											v-if="getLineTotal(item) !== getLineAmount(item)"
+											class="text-xs text-gray-500"
+											data-testid="line-before-tax"
+										>
+											{{ __("Before tax") }}
+											<bdi>{{ formatCurrency(getLineAmount(item)) }}</bdi>
 										</div>
 									</div>
 								</div>
@@ -1610,17 +1614,19 @@
 			</div>
 
 			<!-- Grand Total -->
-			<div class="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-lg p-2.5 mb-1.5">
-				<div class="flex items-center justify-between">
-					<span class="text-sm font-extrabold text-gray-900">{{
-						__("Grand Total")
-					}}</span>
-					<span
-						class="text-lg sm:text-xl font-extrabold text-blue-600 text-center min-w-[60px]"
-					>
-						{{ formatCurrency(displayGrandTotal) }}
-					</span>
-				</div>
+			<!-- Black on white with thickened strokes: readable in direct sunlight -->
+			<div
+				class="flex flex-wrap items-center justify-between gap-x-3 rounded-lg border-2 border-black bg-white px-2.5 py-1.5 mb-1.5 text-black font-bold leading-tight"
+				data-testid="grand-total"
+			>
+				<span class="text-[1.75rem] [-webkit-text-stroke:0.6px_currentColor]">{{
+					__("Grand Total")
+				}}</span>
+				<span
+					class="ms-auto text-[2.5rem] tabular-nums whitespace-nowrap [-webkit-text-stroke:1px_currentColor]"
+				>
+					{{ formatCurrency(displayGrandTotal) }}
+				</span>
 			</div>
 
 			<!-- Action Buttons -->
@@ -2462,6 +2468,19 @@ function getLineAmount(item) {
 		return Number.parseFloat(amount) || 0;
 	}
 	return (Number.parseFloat(item?.rate) || 0) * (Number.parseFloat(item?.quantity) || 0);
+}
+
+/** Line amount the customer pays, tax included. */
+function getLineTotal(item) {
+	return getLineAmount(item) + (Number.parseFloat(item?.tax_amount) || 0);
+}
+
+/** Tax-included line total before its discount. Savings are entered in the price list's tax mode. */
+function getLineTotalBeforeSaving(item) {
+	const net = getLineAmount(item);
+	const total = getLineTotal(item);
+	const taxFactor = cartStore.taxInclusive || !net ? 1 : total / net;
+	return total + lineSaving(item) * taxFactor;
 }
 
 /** Effective unit price after line discount (0 for a fully free line). */
