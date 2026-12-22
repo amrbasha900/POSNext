@@ -3233,7 +3233,10 @@ async function handlePrintInvoice(invoiceData, profilePrint = null) {
 
 		// Silent print path — send directly to thermal printer via QZ Tray
 		if (posSettingsStore.silentPrint) {
-			const result = await printWithSilentFallback(invoiceData);
+			const result = await printWithSilentFallback(
+				invoiceData,
+				profilePrint?.printFormat || null
+			);
 			if (result.method === "browser") {
 				log.info("Used browser print fallback");
 			}

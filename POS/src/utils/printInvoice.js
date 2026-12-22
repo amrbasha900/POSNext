@@ -536,6 +536,14 @@ export async function silentPrintDoc(doctype, name, printFormat) {
 	return true;
 }
 
+/** The print format set on the POS Profile that made the invoice. */
+async function printFormatOfInvoice(invoiceName) {
+	const invoiceDoc = await call("pos_next.api.invoices.get_invoice", {
+		invoice_name: invoiceName,
+	});
+	return (await resolvePrintSettings(invoiceDoc?.pos_profile)).printFormat;
+}
+
 /**
  * Fetch the server-rendered print HTML and send it to a thermal printer
  * via QZ Tray. Uses Frappe's get_html_and_style API which returns the
@@ -554,7 +562,7 @@ export async function silentPrintInvoice(invoiceName, printFormat = null) {
 			)
 		);
 	}
-	const format = printFormat || DEFAULT_PRINT_FORMAT;
+	const format = printFormat || (await printFormatOfInvoice(invoiceName));
 
 	await silentPrintDoc("Sales Invoice", invoiceName, format);
 	log.info(`Silent print sent for ${invoiceName}`);
