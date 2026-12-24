@@ -1927,6 +1927,16 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 			});
 
 			const item = result?.message || result;
+			// The answer carries the server's current stock: the cart checks against it
+			if (item?.item_code && item.actual_qty != null) {
+				stockStore.update([
+					{
+						item_code: item.item_code,
+						actual_qty: item.actual_qty,
+						warehouse: shiftStore.profileWarehouse,
+					},
+				]);
+			}
 			return item;
 		} catch (error) {
 			log.error("Store searchByBarcode error", error);

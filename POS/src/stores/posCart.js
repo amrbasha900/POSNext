@@ -18,6 +18,7 @@ import { getPrecision } from "@/utils/currency";
 import { usePOSOffersStore } from "@/stores/posOffers";
 import { usePOSSettingsStore } from "@/stores/posSettings";
 import { usePOSShiftStore } from "@/stores/posShift";
+import { useStockStore } from "@/stores/stock";
 import { parseError } from "@/utils/errorHandler";
 import {
 	shouldValidateItemStock,
@@ -273,6 +274,39 @@ export const usePOSCartStore = defineStore("posCart", () => {
 	const hasCustomer = computed(() => !!customer.value);
 
 	// Actions
+	/** The item with today's figure: a cart line remembers the stock of when it was added. */
+	function withLiveStock(item) {
+		return { ...item, original_stock: useStockStore().getAvailableQty(item) };
+	}
+
+	/**
+	 * Cart items asking for more than is available, free gifts included.
+	 * @returns {Array<{item_code: string, item_name: string, requested: number, available: number}>}
+	 */
+	function getStockShortages() {
+		if (targetDoctype.value !== "Sales Invoice") return [];
+		if (!settingsStore.shouldEnforceStockValidation()) return [];
+		const seen = new Set();
+		const shortages = [];
+		for (const item of invoiceItems.value) {
+			// Batch and serial lines count too: their dialogs ran when the line was added
+			const checked = shouldValidateItemStock({
+				...item,
+				has_batch_no: 0,
+				has_serial_no: 0,
+			});
+			if (!checked || seen.has(item.item_code)) continue;
+			seen.add(item.item_code);
+			const requested = getCartStockQtyForItem(invoiceItems.value, item.item_code);
+			const available = useStockStore().getAvailableQty(item);
+			if (requested > available + 0.0001) {
+				const { item_code, item_name } = item;
+				shortages.push({ item_code, item_name, requested, available });
+			}
+		}
+		return shortages;
+	}
+
 	function addItem(item, qty = 1, _autoAdd = false, currentProfile = null) {
 		if (
 			currentProfile &&
@@ -287,7 +321,7 @@ export const usePOSCartStore = defineStore("posCart", () => {
 				rowStockQty(item, qty);
 			const warehouse = item.warehouse || currentProfile.warehouse;
 
-			const check = checkStockAvailability(item, totalQty, warehouse);
+			const check = checkStockAvailability(withLiveStock(item), totalQty, warehouse);
 			if (!check.available) {
 				throw new Error(check.error);
 			}
@@ -336,7 +370,7 @@ export const usePOSCartStore = defineStore("posCart", () => {
 				getCartStockQtyForItem(invoiceItems.value, item.item_code) -
 				rowStockQty(item, lineQty);
 			const totalQty = otherLinesQty + rowStockQty(item, newQty);
-			const check = checkStockAvailability(item, totalQty);
+			const check = checkStockAvailability(withLiveStock(item), totalQty);
 			if (!check.available) {
 				showWarning(check.error);
 				return;
@@ -2245,7 +2279,7 @@ export const usePOSCartStore = defineStore("posCart", () => {
 					getCartStockQtyForItem(invoiceItems.value, cartItem.item_code) -
 					rowStockQty(cartItem);
 				const totalQty = otherLinesQty + rowStockQty(cartItem, updates.quantity);
-				const check = checkStockAvailability(cartItem, totalQty);
+				const check = checkStockAvailability(withLiveStock(cartItem), totalQty);
 				if (!check.available) {
 					throw new Error(check.error);
 				}
@@ -2874,6 +2908,7 @@ export const usePOSCartStore = defineStore("posCart", () => {
 		// Sales Order feature
 		targetDoctype,
 		setTargetDoctype,
+		getStockShortages,
 		createSalesOrder,
 		deliveryDate,
 		setDeliveryDate,

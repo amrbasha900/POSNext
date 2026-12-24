@@ -35,6 +35,7 @@ import { call } from "@/utils/apiWrapper";
 import { logger } from "@/utils/logger";
 import { offlineState } from "@/utils/offline/offlineState";
 import { offlineWorker } from "@/utils/offline/workerClient";
+import { useStockStore } from "@/stores/stock";
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 
@@ -123,11 +124,12 @@ export const usePOSSyncStore = defineStore("posSync", () => {
 	 */
 	async function updatePendingCount() {
 		try {
-			const [invoiceCount, expenseCount] = await Promise.all([
-				offlineWorker.getOfflineInvoiceCount(),
+			const [invoices, expenseCount] = await Promise.all([
+				offlineWorker.getOfflineInvoices(),
 				getPendingExpenseCount(),
 			]);
-			pendingInvoicesCount.value = invoiceCount;
+			pendingInvoicesCount.value = invoices.length;
+			useStockStore().setPendingInvoices(invoices);
 			pendingExpensesCount.value = expenseCount;
 		} catch (error) {
 			log.error("Failed to get pending sync counts", error);

@@ -1,7 +1,10 @@
 /**
  * Stock Management Store - Smart & Minimal
  *
- * Core Formula: Display Stock = Server Stock - Reserved Stock
+ * Core Formula: Display Stock = Server Stock - Pending Stock - Reserved Stock
+ *
+ * Pending is what this till sold offline and has not synced yet. It is kept apart from the
+ * server's figure, so a refresh can neither lose it nor count it twice.
  *
  * This store is a LOCAL CACHE, not the source of truth.
  * The server database is the source. This cache stays synchronized via:
@@ -20,11 +23,12 @@
  */
 
 import { defineStore } from "pinia";
-import { ref, onMounted } from "vue";
+import { computed, ref, shallowRef } from "vue";
 import { call } from "@/utils/apiWrapper";
 import { offlineWorker } from "@/utils/offline/workerClient";
 import { logger } from "@/utils/logger";
 import { usePOSEventsStore } from "@/stores/posEvents";
+import { getWarehouseStockQty, rowStockQty } from "@/utils/stockValidator";
 
 const log = logger.create("Stock");
 
@@ -38,6 +42,23 @@ export const useStockStore = defineStore("stock", () => {
 	const reserved = ref(new Map()); // item_code -> qty
 	const warehouse = ref(null); // Current warehouse
 	const refreshing = ref(false); // Loading state
+	const pendingInvoices = shallowRef([]); // Offline queue
+	const editedInvoiceId = ref(null); // Queued invoice open in the cart: its lines are reserved there
+
+	// item_code -> qty sold offline from this warehouse, not synced yet
+	const pending = computed(() => {
+		const sold = new Map();
+		for (const invoice of pendingInvoices.value) {
+			if (editedInvoiceId.value && invoice.offline_id === editedInvoiceId.value) continue;
+			for (const row of invoice.data?.items || []) {
+				const elsewhere =
+					row.warehouse && warehouse.value && row.warehouse !== warehouse.value;
+				if (elsewhere) continue;
+				sold.set(row.item_code, (sold.get(row.item_code) || 0) + rowStockQty(row));
+			}
+		}
+		return sold;
+	});
 
 	// ========================================================================
 	// GETTERS - Functions that return reactive computed values
@@ -45,7 +66,20 @@ export const useStockStore = defineStore("stock", () => {
 	const getDisplayStock = (itemCode) => {
 		// Always return the actual calculated stock (can be negative)
 		// Display is independent of whether negative stock sales are allowed
-		return (server.value.get(itemCode)?.qty || 0) - (reserved.value.get(itemCode) || 0);
+		return (
+			(server.value.get(itemCode)?.qty || 0) -
+			(pending.value.get(itemCode) || 0) -
+			(reserved.value.get(itemCode) || 0)
+		);
+	};
+
+	/** What can still be sold of an item, the current cart included. */
+	const getAvailableQty = (item) => {
+		const known = server.value.get(item.item_code);
+		const sameWarehouse =
+			!item.warehouse || !known?.warehouse || item.warehouse === known.warehouse;
+		const qty = known && sameWarehouse ? known.qty : getWarehouseStockQty(item);
+		return qty - (pending.value.get(item.item_code) || 0);
 	};
 
 	const getStockInfo = (itemCode) => ({
@@ -99,29 +133,43 @@ export const useStockStore = defineStore("stock", () => {
 	// Called by: POSSale.vue:770 (realtime), various refresh flows
 	// Does NOT clear reservations - only updates server stock
 	// Pinia reactivity automatically recalculates display stock
+	// Unchanged figures are skipped: writing them would redraw the item grid for nothing
 	const update = (stockUpdates) =>
-		stockUpdates?.forEach((stockUpdate) =>
+		stockUpdates?.forEach((stockUpdate) => {
+			const qty = stockUpdate.actual_qty ?? stockUpdate.stock_qty;
+			const itemWarehouse = stockUpdate.warehouse || warehouse.value;
+			const known = server.value.get(stockUpdate.item_code);
+			if (known && known.qty === qty && known.warehouse === itemWarehouse) return;
 			server.value.set(stockUpdate.item_code, {
-				qty: stockUpdate.actual_qty ?? stockUpdate.stock_qty,
-				warehouse: stockUpdate.warehouse || warehouse.value,
+				qty,
+				warehouse: itemWarehouse,
 				ts: Date.now(),
-			})
-		);
+			});
+		});
+
+	/** @param {Array} invoices - the offline queue: every invoice not synced yet */
+	const setPendingInvoices = (invoices) => {
+		pendingInvoices.value = invoices || [];
+	};
+
+	/** @param {string|null} offlineId - queued invoice being edited in the cart, null when done */
+	const setEditedInvoice = (offlineId) => {
+		editedInvoiceId.value = offlineId;
+	};
 
 	// Refresh stock from server (direct API call)
 	// Called after invoice submission, manual refresh, or warehouse change
-	// Snapshots reservations before fetching to prevent UI flicker
+	// Leaves reservations alone: the cart may change while the request runs
 	// This is the fallback when realtime Socket.IO is down
 	const refresh = async (itemCodes, targetWarehouse) => {
 		if (!targetWarehouse && !warehouse.value) return;
 
 		refreshing.value = true;
 
-		// Snapshot current reservations to restore after fetch
-		const reservationSnapshot = new Map(reserved.value);
-
 		try {
-			const codesToRefresh = itemCodes || Array.from(server.value.keys());
+			const codesToRefresh =
+				itemCodes ||
+				Array.from(new Set([...server.value.keys(), ...pending.value.keys()]));
 			if (!codesToRefresh.length) return;
 
 			const response = await Promise.race([
@@ -138,14 +186,9 @@ export const useStockStore = defineStore("stock", () => {
 			// Update IndexedDB and wait for timestamp update
 			await offlineWorker.updateStockQuantities(stockData).catch(() => {});
 
-			// Restore reservations after fetch completes
-			reserved.value = reservationSnapshot;
-
 			log.success(`Refreshed ${stockData.length} items`);
 		} catch (error) {
 			log.error("Refresh failed", error);
-			// Restore reservations even on error
-			reserved.value = reservationSnapshot;
 		} finally {
 			refreshing.value = false;
 		}
@@ -174,17 +217,21 @@ export const useStockStore = defineStore("stock", () => {
 		// State
 		server,
 		reserved,
+		pending,
 		warehouse,
 		refreshing,
 
 		// Getters
 		getDisplayStock,
 		getStockInfo,
+		getAvailableQty,
 
 		// Actions
 		init,
 		reserve,
 		update,
+		setPendingInvoices,
+		setEditedInvoice,
 		refresh,
 		setWarehouse: (targetWarehouse) => (warehouse.value = targetWarehouse),
 		clear: () => reserved.value.clear(),

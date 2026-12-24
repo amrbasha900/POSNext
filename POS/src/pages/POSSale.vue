@@ -1129,6 +1129,7 @@ import { useSessionLock } from "@/composables/useSessionLock";
 import { useGlobalShortcuts } from "@/composables/useKeyboardShortcuts";
 import { getDistinctUoms } from "@/utils/itemUoms";
 import { usePOSEvents } from "@/composables/usePOSEvents";
+import { useFormatters } from "@/composables/useFormatters";
 import { useLocale } from "@/composables/useLocale";
 import { session } from "@/data/session";
 import { useUserData } from "@/data/user";
@@ -1148,7 +1149,7 @@ import { qzConnected, connect as qzConnect, disconnect as qzDisconnect } from "@
 
 import { Button, Dialog, createResource } from "frappe-ui";
 import { call } from "@/utils/apiWrapper";
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { useToast } from "@/composables/useToast";
 
 import { useCustomerSearchStore } from "@/stores/customerSearch";
@@ -1214,6 +1215,8 @@ const { userName, userImage } = useUserData();
 // Locale composable for RTL support
 const { isRTL } = useLocale();
 
+const { formatQuantity } = useFormatters();
+
 // Component refs
 const itemsSelectorRef = ref(null);
 const invoiceCartRef = ref(null);
@@ -1247,6 +1250,11 @@ let previousCartHash = "";
 // handlePaymentCompleted to supersede the original row, and cleared
 // whenever the edit is abandoned (cart cleared without checkout).
 let editingOfflineContext = null;
+
+function clearEditingContext() {
+	editingOfflineContext = null;
+	stockStore.setEditedInvoice(null);
+}
 
 // Helper function to compute cart hash
 function computeCartHash() {
@@ -2098,6 +2106,44 @@ function handleEditCustomer(customer) {
 	uiStore.showCreateCustomerDialog = true;
 }
 
+/** Close the payment window and name the items the cart has too many of. */
+function reportStockShortages() {
+	const shortages = cartStore.getStockShortages();
+	if (!shortages.length) return false;
+	uiStore.showPaymentDialog = false;
+	uiStore.showError(
+		__("Insufficient Stock"),
+		shortages
+			.map((s) =>
+				__("{0}: requested {1}, available {2}", [
+					s.item_name || s.item_code,
+					formatQuantity(s.requested),
+					formatQuantity(Math.max(s.available, 0)),
+				])
+			)
+			.join("\n")
+	);
+	return true;
+}
+
+// Stock is checked when the payment window opens, whichever way: against the server's figures while
+// the cashier takes the payment, or this till's when offline. Nothing waits for it; the server
+// checks again when the sale is submitted.
+let savingSale = false;
+watch(
+	() => uiStore.showPaymentDialog,
+	async (isOpen) => {
+		if (!isOpen || !posSettingsStore.shouldEnforceStockValidation()) return;
+		await nextTick();
+		if (!offlineStore.isOffline) {
+			const itemCodes = [...new Set(cartStore.invoiceItems.map((item) => item.item_code))];
+			await stockStore.refresh(itemCodes, shiftStore.profileWarehouse);
+		}
+		// While the sale is being saved, the figures may already include it
+		if (uiStore.showPaymentDialog && !savingSale) reportStockShortages();
+	}
+);
+
 function handleProceedToPayment() {
 	if (cartStore.isEmpty) {
 		showWarning(__("Please add items to cart before proceeding to payment"));
@@ -2179,8 +2225,10 @@ async function handlePaymentCompleted(paymentData) {
 		return;
 	}
 	try {
+		savingSale = true;
 		await processPayment(paymentData);
 	} finally {
+		savingSale = false;
 		slot.release();
 	}
 }
@@ -2228,6 +2276,9 @@ async function processPayment(paymentData) {
 		const draftIdToDelete = cartStore.currentDraftId;
 
 		if (offlineStore.isOffline) {
+			// Nobody else checks an offline sale: it must fit the stock left on this till
+			if (reportStockShortages()) return;
+
 			// Use the same item transformation as online flow for consistency
 			// This ensures rate, discount_percentage, discount_amount, and pricing_rules
 			// are all correctly formatted for ERPNext
@@ -2269,7 +2320,9 @@ async function processPayment(paymentData) {
 				} catch (err) {
 					log.error("Failed to supersede original offline invoice:", err);
 				}
-				editingOfflineContext = null;
+				// The original no longer counts as sold
+				await offlineStore.updatePendingCount();
+				clearEditingContext();
 			}
 
 			const paidAmount = paymentData.paid_amount ?? cartStore.grandTotal ?? 0;
@@ -2304,24 +2357,13 @@ async function processPayment(paymentData) {
 			uiStore.setLastOfflinePrintDoc(offlinePrintDoc);
 			cacheOfflineReceiptPayload(offlineReceiptName, offlinePrintDoc);
 
-			// Deduct sold stock locally; the server refresh after sync replaces it
-			const soldQty = new Map();
+			// The queued invoice itself holds back the stock it sold (stock store: pending)
 			for (const item of preparedItems) {
-				const qty = (item.qty || 0) * (item.conversion_factor || 1);
-				soldQty.set(item.item_code, (soldQty.get(item.item_code) || 0) + qty);
 				if (item.batch_no) {
+					const qty = (item.qty || 0) * (item.conversion_factor || 1);
 					deductCachedBatchQty(item.item_code, item.batch_no, qty).catch(() => {});
 				}
 			}
-			const stockUpdates = [...soldQty]
-				.filter(([itemCode]) => stockStore.server.has(itemCode))
-				.map(([itemCode, qty]) => ({
-					item_code: itemCode,
-					actual_qty: stockStore.getStockInfo(itemCode).server - qty,
-					warehouse: shiftStore.profileWarehouse,
-				}));
-			stockStore.update(stockUpdates);
-			offlineWorker.updateStockQuantities(stockUpdates).catch(() => {});
 
 			uiStore.showPaymentDialog = false;
 			cartStore.clearCart({ returnSerials: false });
@@ -2386,7 +2428,7 @@ async function processPayment(paymentData) {
 							err
 						);
 					}
-					editingOfflineContext = null;
+					clearEditingContext();
 					// Refresh pending count so the OfflineInvoicesDialog badge updates.
 					await offlineStore.updatePendingCount();
 				}
@@ -2448,7 +2490,7 @@ async function processPayment(paymentData) {
 
 		// Checkout failed mid-edit — clear the edit context so the NEXT
 		// checkout doesn't supersede the wrong row on a fresh, unrelated sale.
-		editingOfflineContext = null;
+		clearEditingContext();
 
 		const errorContext = parseError(error);
 		uiStore.showError(
@@ -2477,7 +2519,7 @@ function confirmClearCart() {
 	cartStore.clearCart();
 	// Reset cart hash when cart is cleared
 	previousCartHash = "";
-	editingOfflineContext = null;
+	clearEditingContext();
 	uiStore.showClearCartDialog = false;
 	showSuccess(__("All items removed from cart"));
 }
@@ -2946,6 +2988,7 @@ async function handleEditOfflineInvoice(invoice) {
 			originalQueueId: invoice.id,
 			originalOfflineId: invoice.offline_id,
 		};
+		stockStore.setEditedInvoice(invoice.offline_id);
 
 		showSuccess(__("Invoice loaded to cart for editing"));
 	} catch (error) {

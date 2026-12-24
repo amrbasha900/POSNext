@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const call = vi.fn(async () => null);
 const asyncNoop = () => vi.fn(async () => ({}));
 
+vi.mock("frappe-ui", () => ({ call: vi.fn() }));
 vi.mock("@/utils/apiWrapper", () => ({ call }));
 vi.mock("@/composables/useToast", () => ({
 	useToast: () => ({ showSuccess: vi.fn(), showError: vi.fn(), showWarning: vi.fn() }),
