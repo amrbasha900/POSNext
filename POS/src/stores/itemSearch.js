@@ -537,6 +537,7 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 	 * - 20x faster for repeated filter selections
 	 */
 	const filteredItemsCache = new Map();
+	const OFFLINE_READ_LIMIT = 10000;
 	let lastFilterKey = "";
 
 	/**
@@ -646,11 +647,15 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 
 		// Step 4: Inject live stock quantities (optimized)
 		// Use a simple map operation - O(n) complexity
+		const showStock = shiftStore.showItemStock;
 		const itemsWithStock = list.map((item) => {
-			// Get display stock (includes reservations from cart)
-			const displayStock = stockStore.getDisplayStock(item.item_code);
 			// Get original server stock (without reservations)
 			const originalStock = stockStore.server.get(item.item_code)?.qty || 0;
+			// Display stock includes the cart's reservations. When stock is hidden, not reading them
+			// keeps this list (and the whole grid) from being rebuilt on every item added to the cart.
+			const displayStock = showStock
+				? stockStore.getDisplayStock(item.item_code)
+				: originalStock;
 
 			// Return item with updated stock quantities
 			return {
@@ -1349,6 +1354,33 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 		}
 	}
 
+	/** Items of a fetched page that are not listed yet (pages can overlap when items change). */
+	function notYetLoaded(items) {
+		const loaded = new Set(allItems.value.map((item) => item.item_code));
+		return items.filter((item) => !loaded.has(item.item_code));
+	}
+
+	/** Every cached item of the selected group or brand (offline). */
+	async function readCachedForCurrentFilter() {
+		if (selectedItemGroup.value) {
+			const groups = Array.from(getGroupsToFilter(selectedItemGroup.value));
+			return offlineWorker.searchCachedItemsByGroup(groups, OFFLINE_READ_LIMIT, 0);
+		}
+		const cached = await offlineWorker.searchCachedItems("", OFFLINE_READ_LIMIT, 0);
+		return selectedBrand.value
+			? cached.filter((item) => (item.brand || "") === selectedBrand.value)
+			: cached;
+	}
+
+	/** Offline: add the next page. The cache's order differs from the server's, so go by what is missing. */
+	function appendCachedPage(cached) {
+		const missing = notYetLoaded(cached || []);
+		const page = missing.slice(0, itemsPerPage.value);
+		appendAllItems(page);
+		totalItemsLoaded.value += page.length;
+		hasMore.value = missing.length > page.length;
+	}
+
 	/**
 	 * Load more items for infinite scroll and pagination.
 	 *
@@ -1383,6 +1415,11 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 		try {
 			let list = [];
 
+			if (isOffline()) {
+				appendCachedPage(await readCachedForCurrentFilter());
+				return;
+			}
+
 			if (selectedItemGroup.value) {
 				// User has a specific group tab selected — fetch more from that group
 				list = await fetchItemsForGroup(
@@ -1414,7 +1451,7 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 
 			if (list.length > 0) {
 				// Append new items to existing allItems array (maintains reactivity)
-				appendAllItems(list);
+				appendAllItems(notYetLoaded(list));
 				totalItemsLoaded.value += list.length;
 
 				// Update pagination state for next fetch

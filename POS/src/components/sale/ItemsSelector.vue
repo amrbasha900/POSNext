@@ -490,7 +490,11 @@
 					>
 						<!-- Stock Badge -->
 						<div
-							v-if="(item.is_stock_item || item.is_bundle) && !item.has_variants"
+							v-if="
+								shiftStore.showItemStock &&
+								(item.is_stock_item || item.is_bundle) &&
+								!item.has_variants
+							"
 							:class="[
 								'absolute -top-1.5 -end-1.5 rounded-md shadow-sm z-10 border-2 border-white select-none pointer-events-none',
 								'min-w-[1.75rem] px-1.5 py-0.5 text-xs font-semibold text-center tabular-nums',
@@ -668,12 +672,7 @@
 
 				<!-- End of Results Indicator - Show on last page when no more data -->
 				<div
-					v-else-if="
-						filteredItems.length > 0 &&
-						!searchTerm &&
-						currentPage === totalPages &&
-						totalPages >= 1
-					"
+					v-else-if="filteredItems.length > 0 && !searchTerm && allItemsShown"
 					class="flex justify-center items-center py-3"
 				>
 					<p class="text-xs text-gray-500">{{ __("All items loaded") }}</p>
@@ -689,16 +688,6 @@
 					</p>
 				</div>
 			</div>
-
-			<!-- Pagination Controls for Grid View -->
-			<ItemsPagination
-				v-if="totalPages > 1"
-				:current-page="currentPage"
-				:total-pages="totalPages"
-				:items-per-page="itemsPerPage"
-				:total="paginationTotal"
-				@go="goToPage"
-			/>
 		</div>
 
 		<!-- Table View -->
@@ -744,6 +733,7 @@
 								{{ __("Rate") }}
 							</th>
 							<th
+								v-if="shiftStore.showItemStock"
 								scope="col"
 								class="px-2 sm:px-3 py-2 sm:py-2.5 text-start text-xs font-semibold text-gray-700 bg-gray-50 border-b-2 border-gray-200 sticky top-0 z-10 w-[70px] sm:w-[100px]"
 							>
@@ -853,7 +843,10 @@
 									/ {{ item.uom }}
 								</div>
 							</td>
-							<td class="px-2 sm:px-3 py-2 whitespace-nowrap w-[70px] sm:w-[100px]">
+							<td
+								v-if="shiftStore.showItemStock"
+								class="px-2 sm:px-3 py-2 whitespace-nowrap w-[70px] sm:w-[100px]"
+							>
 								<div
 									v-if="
 										(item.is_stock_item || item.is_bundle) &&
@@ -926,14 +919,7 @@
 						</tr>
 
 						<!-- End of Results Indicator Row - Show on last page when no more data -->
-						<tr
-							v-else-if="
-								filteredItems.length > 0 &&
-								!searchTerm &&
-								currentPage === totalPages &&
-								totalPages >= 1
-							"
-						>
+						<tr v-else-if="filteredItems.length > 0 && !searchTerm && allItemsShown">
 							<td colspan="5" class="px-2 sm:px-3 py-3 text-center bg-white">
 								<p class="text-xs text-gray-400">{{ __("All items loaded") }}</p>
 							</td>
@@ -950,16 +936,6 @@
 					</tbody>
 				</table>
 			</div>
-
-			<!-- Pagination Controls for List View -->
-			<ItemsPagination
-				v-if="totalPages > 1"
-				:current-page="currentPage"
-				:total-pages="totalPages"
-				:items-per-page="itemsPerPage"
-				:total="paginationTotal"
-				@go="goToPage"
-			/>
 		</div>
 	</div>
 
@@ -976,9 +952,9 @@
 
 <script setup>
 import LazyImage from "@/components/common/LazyImage.vue";
-import ItemsPagination from "@/components/sale/ItemsPagination.vue";
 import WarehouseAvailabilityDialog from "@/components/sale/WarehouseAvailabilityDialog.vue";
 import { useItemSearchStore } from "@/stores/itemSearch";
+import { usePOSShiftStore } from "@/stores/posShift";
 import { usePOSUIStore } from "@/stores/posUI";
 import { usePOSSettingsStore } from "@/stores/posSettings";
 import { useStock } from "@/composables/useStock";
@@ -997,7 +973,6 @@ import {
 	addPassiveListener,
 	runWhenIdle,
 } from "@/utils/lowEndOptimizations";
-import { performanceConfig } from "@/utils/performanceConfig";
 import { shouldValidateItemStock } from "@/utils/stockValidator";
 
 const props = defineProps({
@@ -1028,6 +1003,7 @@ const { isAnyDialogOpen } = useDialogState();
 // Use Pinia store
 const itemStore = useItemSearchStore();
 const uiStore = usePOSUIStore();
+const shiftStore = usePOSShiftStore();
 const {
 	filteredItems,
 	searchTerm,
@@ -1042,7 +1018,6 @@ const {
 	cacheStats,
 	sortBy,
 	sortOrder,
-	totalServerItems,
 } = storeToRefs(itemStore);
 
 // Search input composable — owns search/scanner state, timers, concurrency
@@ -1091,7 +1066,6 @@ const { viewMode, userManuallySetView, setViewMode } = useItemsViewMode(session.
 const itemThreshold = ref(50); // Threshold for auto-switching to list view
 const lastAutoSwitchCount = ref(0);
 const showSortDropdown = ref(false); // Sort dropdown visibility
-const skipPageReset = ref(false); // Skip page reset when navigating via pagination
 
 // Warehouse availability dialog state
 const showWarehouseDialog = ref(false);
@@ -1104,37 +1078,14 @@ const listScrollContainer = ref(null);
 // Store scroll listener cleanup functions
 const scrollCleanupFns = ref([]);
 
-// Pagination state (for client-side display)
-const currentPage = ref(1);
-const itemsPerPage = ref(performanceConfig.get("itemsPerPage") || 100);
-const lastFilterSignature = ref("");
-
-// Computed paginated items — server fetches one page at a time,
-// so filteredItems already contains only the current page's items.
-const displayedItems = computed(() => {
-	if (!filteredItems.value) return [];
-	return filteredItems.value;
-});
-
-// Total item count for pagination display
-const paginationTotal = computed(() => {
-	if (searchTerm.value?.trim()) return filteredItems.value?.length || 0;
-	return totalServerItems.value || filteredItems.value?.length || 0;
-});
-
-// Total pages is based on server-side total count (not local array length).
-// During search, fall back to local results since server count is for browsing.
-const totalPages = computed(() => {
-	if (searchTerm.value?.trim()) {
-		// During search, we don't paginate server-side — show all results
-		return 1;
-	}
-	if (totalServerItems.value > 0) {
-		return Math.ceil(totalServerItems.value / itemsPerPage.value);
-	}
-	if (!filteredItems.value) return 0;
-	return Math.ceil(filteredItems.value.length / itemsPerPage.value);
-});
+// Only this many items are put on the page; scrolling adds more. Every item drawn makes each
+// scan slower, so a long catalog is never drawn at once.
+const RENDER_STEP = 60;
+const renderLimit = ref(RENDER_STEP);
+const displayedItems = computed(() => filteredItems.value?.slice(0, renderLimit.value) || []);
+const allItemsShown = computed(
+	() => !hasMore.value && displayedItems.value.length >= (filteredItems.value?.length || 0)
+);
 
 // Sort configuration
 const BASE_SORT_OPTIONS = Object.freeze([
@@ -1191,7 +1142,7 @@ const sortOptions = computed(() => {
 	return [
 		BASE_SORT_OPTIONS[0],
 		contextSort,
-		BASE_SORT_OPTIONS[1],
+		...(shiftStore.showItemStock ? [BASE_SORT_OPTIONS[1]] : []),
 		BASE_SORT_OPTIONS[2],
 		BASE_SORT_OPTIONS[3],
 	];
@@ -1229,61 +1180,58 @@ watch(
 	{ immediate: true }
 );
 
-// Reset to page 1 when filtered items meaningfully change (group switch, search, etc.)
-// Skip reset when the change is from pagination navigation (fetchPage)
-watch(
-	filteredItems,
-	(newItems) => {
-		if (!newItems) return;
+watch(filteredItems, (newItems) => {
+	if (!newItems) return;
+	const itemCount = newItems.length;
 
-		// Skip page reset for pagination-driven changes
-		if (skipPageReset.value) {
-			skipPageReset.value = false;
-			return;
+	// Only auto-switch if user hasn't manually set a preference
+	// and we're in grid view with many items
+	if (
+		!userManuallySetView.value &&
+		viewMode.value === "grid" &&
+		itemCount > itemThreshold.value
+	) {
+		if (lastAutoSwitchCount.value !== itemCount) {
+			viewMode.value = "list";
+			lastAutoSwitchCount.value = itemCount;
 		}
-
-		const itemCount = newItems.length;
-		const firstCode = itemCount > 0 ? newItems[0]?.item_code || "" : "";
-		const lastCode = itemCount > 0 ? newItems[itemCount - 1]?.item_code || "" : "";
-		const middleIndex = itemCount > 2 ? Math.floor(itemCount / 2) : -1;
-		const middleCode = middleIndex >= 0 ? newItems[middleIndex]?.item_code || "" : "";
-		const signature = `${itemCount}|${firstCode}|${middleCode}|${lastCode}`;
-
-		if (signature !== lastFilterSignature.value) {
-			currentPage.value = 1;
-			lastFilterSignature.value = signature;
-		}
-
-		// Only auto-switch if user hasn't manually set a preference
-		// and we're in grid view with many items
-		if (
-			!userManuallySetView.value &&
-			viewMode.value === "grid" &&
-			itemCount > itemThreshold.value
-		) {
-			if (lastAutoSwitchCount.value !== itemCount) {
-				viewMode.value = "list";
-				lastAutoSwitchCount.value = itemCount;
-			}
-		} else if (itemCount <= itemThreshold.value) {
-			lastAutoSwitchCount.value = 0;
-		}
-	},
-	{ immediate: false }
-);
-
-// Throttle scroll handler for better performance
-let scrollTimeout = null;
-
-// Scroll handler — pagination controls handle page navigation now.
-// Scroll is only used for scrolling within the current page.
-const handleScrollRAF = throttleRAF(() => {
-	// No-op: pagination handles page navigation via goToPage
+	} else if (itemCount <= itemThreshold.value) {
+		lastAutoSwitchCount.value = 0;
+	}
 });
 
-function handleScroll(event) {
-	handleScrollRAF(event);
+// How close to the end of the list (px) more items are added
+const SCROLL_MARGIN = 600;
+
+/** Add items while the end of the list is in or near view: first those loaded, then from the server. */
+function fillList() {
+	const el = viewMode.value === "grid" ? gridScrollContainer.value : listScrollContainer.value;
+	if (!el?.clientHeight || el.scrollTop + el.clientHeight < el.scrollHeight - SCROLL_MARGIN)
+		return;
+	if (displayedItems.value.length < (filteredItems.value?.length || 0)) {
+		renderLimit.value += RENDER_STEP;
+	} else if (hasMore.value && !searchTerm.value?.trim() && !loading.value) {
+		itemStore.loadMoreItems();
+	}
 }
+
+const handleScroll = throttleRAF(fillList);
+
+// A tall screen may need more than one step before there is anything to scroll
+watch([() => displayedItems.value.length, loadingMore, viewMode], fillList, { flush: "post" });
+
+// A new search, category or order starts again from the top
+watch([searchTerm, selectedItemGroup, selectedBrand, sortBy, sortOrder], () => {
+	renderLimit.value = RENDER_STEP;
+	gridScrollContainer.value?.scrollTo({ top: 0 });
+	listScrollContainer.value?.scrollTo({ top: 0 });
+});
+
+// The arrow keys can reach a result that is not drawn yet
+watch(activeHighlightCode, (code) => {
+	const index = code ? filteredItems.value.findIndex((item) => item.item_code === code) : -1;
+	if (index >= renderLimit.value) renderLimit.value = index + RENDER_STEP;
+});
 
 onMounted(() => {
 	// Items are now loaded automatically by setPosProfile() in the watcher
@@ -1315,12 +1263,6 @@ onMounted(() => {
 onUnmounted(() => {
 	// Cleanup background sync when component unmounts
 	itemStore.cleanup();
-
-	// Clear scroll timeout
-	if (scrollTimeout) {
-		clearTimeout(scrollTimeout);
-		scrollTimeout = null;
-	}
 
 	// Cleanup passive listeners
 	scrollCleanupFns.value.forEach((cleanup) => cleanup());
@@ -1391,7 +1333,8 @@ function handleItemClick(itemCode) {
 
 function isOutOfStock(item) {
 	return Boolean(
-		(item.is_stock_item || item.is_bundle) &&
+		shiftStore.showItemStock &&
+			(item.is_stock_item || item.is_bundle) &&
 			!item.has_variants &&
 			(item.actual_qty ?? item.stock_qty ?? 0) <= 0
 	);
@@ -1487,15 +1430,6 @@ function handleFilterClick(value) {
 		return;
 	}
 	itemStore.setSelectedItemGroup(value);
-}
-
-// Pagination functions — each page fetches fresh data from server
-function goToPage(page) {
-	if (page >= 1 && page <= totalPages.value && page !== currentPage.value) {
-		skipPageReset.value = true;
-		currentPage.value = page;
-		itemStore.fetchPage(page);
-	}
 }
 
 // Sort dropdown functions

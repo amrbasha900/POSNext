@@ -2077,3 +2077,5 @@ Points applied: {0}. Please pay remaining {1} with {2},تم خصم النقاط:
 "Search by item name or code","ابحث باسم الصنف أو رمزه",""
 "Scan at any time, or type a barcode and press Enter","امسح الباركود في أي وقت، أو اكتبه ثم اضغط Enter",""
 "«{0}» was not added. Close the payment window, then scan it.","لم تتم إضافة «{0}». أغلق نافذة الدفع ثم امسحه مرة أخرى.",""
+"Show Stock on Items","إظهار المخزون على الأصناف",""
+"Show the available quantity on each item in the cashier screen. Turn off for a faster screen; overselling is still blocked unless POS Settings allow negative stock.","يعرض الكمية المتاحة على كل صنف في شاشة الكاشير. أوقفه لشاشة أسرع، ويبقى منع البيع بأكثر من المتاح إلا إذا كانت إعدادات نقاط البيع تسمح بالمخزون السالب.",""

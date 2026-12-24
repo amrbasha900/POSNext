@@ -108,6 +108,7 @@ def get_initial_data():
 		# (field not installed) or blank counts as allowed; only an explicit 0 turns
 		# Friends & Family off for the profile.
 		"allow_friends_family": _allow_friends_family(pos_profile),
+		"posnext_show_item_stock": pos_profile.get("posnext_show_item_stock"),
 	}
 
 	result["pos_settings"] = _get_pos_settings(pos_profile)

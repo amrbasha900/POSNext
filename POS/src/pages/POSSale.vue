@@ -1477,6 +1477,11 @@ onMounted(async () => {
 				? __("Negative stock sales are now allowed")
 				: __("Negative stock sales are now restricted");
 
+			// Hidden stock is not loaded while negative stock is allowed: the sale check needs it now
+			if (!isNowAllowed && !shiftStore.showItemStock) {
+				stockStore.refresh(null, shiftStore.profileWarehouse);
+			}
+
 			showSuccess(message);
 		}
 	});
@@ -2413,7 +2418,9 @@ async function processPayment(paymentData) {
 
 				// Stock refresh is not needed to show the receipt: start it now, never wait for it
 				// (it has its own 10 s limit and handles its own errors).
-				stockStore.refresh(soldItemCodes, shiftStore.profileWarehouse);
+				if (shiftStore.showItemStock || posSettingsStore.shouldEnforceStockValidation()) {
+					stockStore.refresh(soldItemCodes, shiftStore.profileWarehouse);
+				}
 
 				if (shiftStore.autoPrintEnabled || posSettingsStore.silentPrint) {
 					try {

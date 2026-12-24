@@ -11,7 +11,7 @@ from frappe import _
 from frappe.query_builder import DocType
 from frappe.query_builder import functions as fn
 from frappe.query_builder.functions import IfNull
-from frappe.utils import flt, getdate, nowdate
+from frappe.utils import cint, flt, getdate, nowdate
 
 ITEM_RESULT_FIELDS = [
 	"name as item_code",
@@ -1180,6 +1180,20 @@ def _get_bundle_warehouse_availability_bulk(bundle_codes, warehouses):
 	return dict(result)
 
 
+def _items_need_stock(pos_profile_doc) -> bool:
+	"""False when no screen or check reads the stock of listed items, so it need not be queried.
+
+	The cashier screen shows it (POS Profile), or checks it before a sale (POS Settings without
+	negative stock). Unset or not yet migrated counts as shown.
+	"""
+	shown = pos_profile_doc.get("posnext_show_item_stock")
+	if shown is None or cint(shown):
+		return True
+	return not frappe.db.exists(
+		"POS Settings", {"pos_profile": pos_profile_doc.name, "enabled": 1, "allow_negative_stock": 1}
+	)
+
+
 @frappe.whitelist()
 def get_items(
 	pos_profile,
@@ -1339,7 +1353,7 @@ def get_items(
 
 		# Batch query stock for all items at once using Query Builder
 		stock_map = {}
-		if item_codes and pos_profile_doc.warehouse:
+		if item_codes and pos_profile_doc.warehouse and _items_need_stock(pos_profile_doc):
 			stock_items = [item["item_code"] for item in items if item.get("is_stock_item")]
 			if stock_items:
 				Bin = DocType("Bin")
@@ -1652,7 +1666,7 @@ def get_items_bulk(
 		# Stock
 		warehouse = pos_profile_doc.warehouse
 		stock_map = {}
-		if warehouse and item_codes:
+		if warehouse and item_codes and _items_need_stock(pos_profile_doc):
 			warehouses = [warehouse]
 			if frappe.db.get_value("Warehouse", warehouse, "is_group"):
 				warehouses = frappe.db.get_descendants("Warehouse", warehouse) or []

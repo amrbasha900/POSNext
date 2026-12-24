@@ -26,6 +26,10 @@ export const usePOSShiftStore = defineStore("posShift", () => {
 	const writeOffAccount = computed(() => currentProfile.value?.write_off_account);
 	const writeOffCostCenter = computed(() => currentProfile.value?.write_off_cost_center);
 	const writeOffLimit = computed(() => currentProfile.value?.write_off_limit || 0);
+	/** POS Profile "Show Stock on Items": unset (not migrated yet) counts as shown. */
+	const showItemStock = computed(
+		() => Number(currentProfile.value?.posnext_show_item_stock ?? 1) === 1
+	);
 	const allowPosExpense = computed(
 		() => Number(currentProfile.value?.posa_allow_pos_expense || 0) === 1
 	);
@@ -117,6 +121,7 @@ export const usePOSShiftStore = defineStore("posShift", () => {
 		writeOffCostCenter,
 		writeOffLimit,
 		allowPosExpense,
+		showItemStock,
 		maximumExpenseAmount,
 
 		// Actions
