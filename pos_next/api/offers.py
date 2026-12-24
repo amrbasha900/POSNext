@@ -12,8 +12,10 @@ from dataclasses import asdict, dataclass
 from typing import Optional
 
 import frappe
+from erpnext.stock.get_item_details import get_conversion_factor
 from frappe import _
-from frappe.utils import flt, getdate, nowdate
+from frappe.utils import cint, flt, getdate, nowdate
+from frappe.utils.nestedset import get_ancestors_of
 
 # ============================================================================
 # Constants
@@ -93,6 +95,18 @@ class Offer:
 	recurse_for: float = 0  # Give free item for every N quantity (used when is_recursive=1)
 	apply_recursion_over: float = 0  # Qty for which recursion isn't applicable
 	one_time_per_customer: int = 0  # 1 if each customer may redeem this offer only once
+	# What the till needs to choose between rules by itself when offline (utils/offlineOffers.js)
+	priority: int = 0
+	has_priority: int = 0
+	mixed_conditions: int = 0  # 1 if min/max look at all matching lines together, not each line
+	apply_multiple_pricing_rules: int = 0
+	apply_discount_on_rate: int = 0
+	round_free_qty: int = 0
+	eligible_uoms: dict[str, list[str]] | None = None  # item, group or brand -> units it is limited to
+	free_item_name: str | None = None
+	free_item_stock_uom: str | None = None
+	free_item_conversion_factor: float = 1
+	online_only: int = 0  # 1 if only the server can tell whether the rule applies
 
 	def to_dict(self) -> dict:
 		"""Convert to dictionary for API response"""
@@ -438,12 +452,122 @@ def get_offers(pos_profile: str) -> list[dict]:
 		# Get standalone pricing rule offers
 		standalone_offers = _get_standalone_pricing_rule_offers(profile.company, date)
 		offers.extend(standalone_offers)
+		_add_rule_details(offers, profile)
 
 		return [offer.to_dict() for offer in offers]
 
 	except Exception as e:
 		frappe.log_error(f"Error fetching offers: {e!s}", "Offers API")
 		return []
+
+
+# A rule that sets any of these depends on the customer, on past sales or on code
+ONLINE_ONLY_FIELDS = (
+	"customer",
+	"customer_group",
+	"territory",
+	"sales_partner",
+	"campaign",
+	"condition",
+	"is_cumulative",
+	"apply_rule_on_other",
+	"margin_rate_or_amount",
+)
+
+
+def _add_rule_details(offers: list[Offer], profile) -> None:
+	"""Complete the offers with each Pricing Rule's own terms.
+
+	A scheme's rule has the terms of its own slab, while the offers were built from the first one.
+	"""
+	if not offers:
+		return
+	names = [offer.name for offer in offers]
+	rules = {
+		rule.name: rule
+		for rule in frappe.get_all("Pricing Rule", filters={"name": ["in", names]}, fields=["*"])
+	}
+	uoms = _fetch_eligible_uoms(names)
+
+	warehouses = {profile.warehouse}
+	if profile.warehouse:
+		warehouses.update(get_ancestors_of("Warehouse", profile.warehouse))
+
+	for offer in offers:
+		rule = rules[offer.name]
+		is_price = rule.price_or_product_discount == DiscountType.PRICE
+		for field in ("min_qty", "max_qty", "min_amt", "max_amt"):
+			setattr(offer, field, flt(rule.get(field)))
+		if is_price:
+			offer.discount_type = rule.rate_or_discount
+			for field in ("rate", "discount_amount", "discount_percentage"):
+				setattr(offer, field, flt(rule.get(field)))
+		else:
+			offer.free_item = rule.free_item
+			offer.free_item_uom = rule.free_item_uom
+			for field in ("free_qty", "recurse_for", "apply_recursion_over"):
+				setattr(offer, field, flt(rule.get(field)))
+			for field in ("same_item", "is_recursive", "round_free_qty"):
+				setattr(offer, field, cint(rule.get(field)))
+			if rule.free_item:
+				free_item = frappe.get_cached_value(
+					"Item", rule.free_item, ["item_name", "stock_uom"], as_dict=True
+				)
+				offer.free_item_name = free_item.item_name
+				offer.free_item_stock_uom = free_item.stock_uom
+				offer.free_item_conversion_factor = flt(
+					get_conversion_factor(rule.free_item, rule.free_item_uom or free_item.stock_uom).get(
+						"conversion_factor"
+					)
+				)
+		for field in (
+			"priority",
+			"has_priority",
+			"mixed_conditions",
+			"apply_multiple_pricing_rules",
+			"apply_discount_on_rate",
+		):
+			setattr(offer, field, cint(rule.get(field)))
+		offer.eligible_uoms = uoms.get(offer.name)
+		offer.online_only = int(
+			any(rule.get(field) for field in ONLINE_ONLY_FIELDS)
+			or bool(rule.currency and rule.currency != profile.currency)
+			# ERPNext reads these two for item rules only
+			or (
+				rule.apply_on != ApplyOn.TRANSACTION
+				and (
+					bool(rule.for_price_list and rule.for_price_list != profile.selling_price_list)
+					or bool(rule.warehouse and rule.warehouse not in warehouses)
+				)
+			)
+		)
+
+
+def _fetch_eligible_uoms(rule_names: list[str]) -> dict[str, dict[str, list[str]]]:
+	"""Rule -> item, group or brand -> the units it is limited to. Variants follow their template."""
+	uoms: dict[str, dict[str, list[str]]] = {}
+	for doctype, field in (
+		("Pricing Rule Item Code", "item_code"),
+		("Pricing Rule Item Group", "item_group"),
+		("Pricing Rule Brand", "brand"),
+	):
+		rows = frappe.get_all(
+			doctype,
+			filters={"parent": ["in", rule_names], "uom": ["is", "set"]},
+			fields=["parent", "uom", f"{field} as value"],
+		)
+		variants: dict[str, list[str]] = {}
+		if rows and field == "item_code":
+			for variant in frappe.get_all(
+				"Item",
+				filters={"variant_of": ["in", [row.value for row in rows]]},
+				fields=["name", "variant_of"],
+			):
+				variants.setdefault(variant.variant_of, []).append(variant.name)
+		for row in rows:
+			for value in [row.value, *variants.get(row.value, [])]:
+				uoms.setdefault(row.parent, {}).setdefault(value, []).append(row.uom)
+	return uoms
 
 
 @frappe.whitelist()

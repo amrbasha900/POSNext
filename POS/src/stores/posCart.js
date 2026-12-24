@@ -14,7 +14,7 @@ import {
 	restorePreCouponDiscount,
 	stashPreCouponDiscount,
 } from "@/utils/couponLines";
-import { getPrecision } from "@/utils/currency";
+import { getPrecision, roundCurrency } from "@/utils/currency";
 import { usePOSOffersStore } from "@/stores/posOffers";
 import { usePOSSettingsStore } from "@/stores/posSettings";
 import { usePOSShiftStore } from "@/stores/posShift";
@@ -39,6 +39,7 @@ import {
 } from "@/utils/uomPricingLock";
 import { useToast } from "@/composables/useToast";
 import { call } from "@/utils/apiWrapper";
+import { evaluateOffers } from "@/utils/offlineOffers";
 import { isPromotionsAppInstalled, promoApi } from "@/utils/promoApi";
 import {
 	annotateFnfLine,
@@ -1028,7 +1029,11 @@ export const usePOSCartStore = defineStore("posCart", () => {
 	 * Sync discounts from server response to cart items.
 	 * Server returns items in same order as sent (handles duplicate SKUs).
 	 */
-	function applyDiscountsFromServer(serverItems, friendsAndFamily = null) {
+	function applyDiscountsFromServer(
+		serverItems,
+		friendsAndFamily = null,
+		{ keepFriendsAndFamily = false } = {}
+	) {
 		if (!Array.isArray(serverItems)) return false;
 
 		let hasDiscounts = false;
@@ -1037,9 +1042,13 @@ export const usePOSCartStore = defineStore("posCart", () => {
 		// the request lines back — an old F&F % must not survive as "manual".
 		const fnfLines = indexFnfLines(friendsAndFamily);
 		const fnfSuppressed = Boolean(fnfCouponOverride.value);
-		fnfResult.value = friendsAndFamily?.eligible && !fnfSuppressed ? friendsAndFamily : null;
+		if (!keepFriendsAndFamily) {
+			fnfResult.value =
+				friendsAndFamily?.eligible && !fnfSuppressed ? friendsAndFamily : null;
+		}
 
 		invoiceItems.value.forEach((item, index) => {
+			if (keepFriendsAndFamily && isFnfLine(item)) return;
 			const serverItem = serverItems[index] || {};
 			const discountPct = Number.parseFloat(serverItem.discount_percentage) || 0;
 			const discountAmt = Number.parseFloat(serverItem.discount_amount) || 0;
@@ -1644,8 +1653,72 @@ export const usePOSCartStore = defineStore("posCart", () => {
 		return removed;
 	}
 
+	/** Whether an offer is within its dates and open to the current customer. */
+	function isOfferOpen(offer) {
+		const today = new Date();
+		const date = [today.getFullYear(), today.getMonth() + 1, today.getDate()]
+			.map((part) => String(part).padStart(2, "0"))
+			.join("-");
+		if (offer.valid_from && offer.valid_from > date) return false;
+		if (offer.valid_upto && offer.valid_upto < date) return false;
+		if (!offer.one_time_per_customer) return true;
+		return (
+			offersStore.oneTimeCustomerIdentified &&
+			!offersStore.redeemedOneTimeRules.includes(offer.name)
+		);
+	}
+
 	/**
-	 * Apply offers when offline using cached offer data.
+	 * Offline counterpart of apply_offers: the whole cart is priced again from the cached offers
+	 * and the answer is applied exactly like the server's.
+	 */
+	function evaluateOffersOffline() {
+		const offers = offersStore.availableOffers.filter(
+			(offer) =>
+				!offer.coupon_based &&
+				!offer.online_only &&
+				isOfferOpen(offer) &&
+				!wasRemovedForCurrentCart(offer.name)
+		);
+		const rows = withCarvedQtyRestored(toRaw(invoiceItems.value)).map((item) => ({
+			...item,
+			qty: item.quantity,
+			price_list_rate: item.price_list_rate || item.rate,
+		}));
+		const result = evaluateOffers(rows, offers);
+
+		// Nothing to give or to take back: leave a discount typed by the cashier alone
+		const hadOffers = appliedOffers.value.length > 0 || hasOrphanedOfferState();
+		if (!result.applied_pricing_rules.length && !hadOffers) return;
+
+		applyDiscountsFromServer(result.items, null, { keepFriendsAndFamily: true });
+		processFreeItems(result.free_items);
+		applyHeaderDiscountFromServer({ discountAmount: roundCurrency(result.discount_amount) });
+
+		const known = new Set(appliedOffers.value.map((entry) => entry.code));
+		appliedOffers.value = offers
+			.filter((offer) => result.applied_pricing_rules.includes(offer.name))
+			.map((offer) => ({
+				name: offer.title || offer.name,
+				code: offer.name,
+				offer,
+				source: "offline",
+				applied: true,
+				rules: [offer.name],
+				min_qty: offer.min_qty,
+				max_qty: offer.max_qty,
+				min_amt: offer.min_amt,
+				max_amt: offer.max_amt,
+			}));
+		const added = appliedOffers.value.filter((entry) => !known.has(entry.code));
+		if (added.length) {
+			showSuccess(__("Offline: {0} applied", [added.map((entry) => entry.name).join(", ")]));
+		}
+	}
+
+	/**
+	 * Apply offers when offline using cached offer data, for sites with POSNext Promotions:
+	 * its promotion types are evaluated by the strategies that app registers.
 	 * Calculates discounts client-side based on offer rules.
 	 *
 	 * In offline mode, we:
@@ -2492,7 +2565,8 @@ export const usePOSCartStore = defineStore("posCart", () => {
 		// === OFFLINE MODE ===
 		// When offline, use cached offers and apply discounts client-side
 		if (offlineState.isOffline) {
-			applyOffersOffline();
+			if (isPromotionsAppInstalled()) applyOffersOffline();
+			else evaluateOffersOffline();
 			offerProcessingState.value.lastCartHash = generateCartHash();
 			offerProcessingState.value.lastProcessedAt = Date.now();
 			return;

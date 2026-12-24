@@ -16,6 +16,7 @@ from frappe.tests.utils import FrappeTestCase
 from frappe.utils import flt
 
 from pos_next.api import invoices
+from pos_next.api.offers import get_offers
 from pos_next.test_promotions import (
 	CUSTOMER,
 	ITEM_A,
@@ -107,6 +108,61 @@ class TestWhichRulesAreConsidered(_OffersBase):
 
 		self.assertNotIn("applied_pricing_rules", response)
 		self.assertEqual(self._discounts(response), [0])
+
+
+class TestFixedPrice(_OffersBase):
+	"""The cart keeps an item's own list price, so a fixed price reaches it as a discount."""
+
+	def _sell_at(self, rate):
+		_make_rule(
+			"_PNXT_TEST_OffersRate",
+			apply_on="Item Code",
+			items=[{"item_code": ITEM_A}],
+			rate_or_discount="Rate",
+			price_or_product_discount="Price",
+			rate=rate,
+		)
+		cart = self._cart(ITEM_A)
+		list_rate = flt(cart["items"][0].get("price_list_rate") or cart["items"][0]["rate"])
+		return list_rate, self._offers(cart)["items"][0]
+
+	def test_a_lower_fixed_price_is_passed_on_as_a_discount(self):
+		list_rate = flt(self._cart(ITEM_A)["items"][0]["rate"])
+
+		list_rate, row = self._sell_at(list_rate * 0.7)
+
+		self.assertAlmostEqual(row["price_list_rate"], list_rate)
+		self.assertAlmostEqual(row["discount_percentage"], 30)
+		self.assertAlmostEqual(row["discount_amount"], list_rate * 0.3)
+
+	def test_a_higher_fixed_price_gives_no_discount(self):
+		list_rate = flt(self._cart(ITEM_A)["items"][0]["rate"])
+
+		_, row = self._sell_at(list_rate * 2)
+
+		self.assertEqual(flt(row["discount_amount"]), 0)
+
+
+class TestOffersForTheTill(_OffersBase):
+	"""get_offers carries what the till needs to price a cart by itself while offline."""
+
+	def _offer(self, name):
+		return next(o for o in get_offers(self.ctx.pos_profile) if o["name"] == name)
+
+	def test_an_offer_carries_the_terms_that_decide_between_rules(self):
+		name = _percent_off("_PNXT_TEST_TillTerms", ITEM_A, 10, priority="7", min_qty=3)
+
+		offer = self._offer(name)
+
+		self.assertEqual((offer["priority"], offer["min_qty"], offer["online_only"]), (7, 3, 0))
+
+	def test_a_rule_that_depends_on_the_customer_is_left_to_the_server(self):
+		group = frappe.db.get_value("Customer", CUSTOMER, "customer_group")
+		name = _percent_off(
+			"_PNXT_TEST_TillGroup", ITEM_A, 15, applicable_for="Customer Group", customer_group=group
+		)
+
+		self.assertEqual(self._offer(name)["online_only"], 1)
 
 
 class TestNothingToEvaluate(_OffersBase):

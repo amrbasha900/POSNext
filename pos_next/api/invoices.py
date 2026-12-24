@@ -2919,6 +2919,18 @@ def apply_offers(invoice_data: str | dict, selected_offers: str | list | None = 
 		discount_percentage = flt(result.get("discount_percentage") or 0)
 		per_unit_discount = flt(result.get("discount_amount") or 0)
 
+		# A fixed-price rule answers with a new list price. The cart keeps the item's own list price
+		# and takes discounts only, so the lower price is passed on as one.
+		list_rate = flt(item_doc.get("price_list_rate") or item_doc.get("rate"))
+		if result.get("price_list_rate") and price_list_rate < list_rate:
+			per_unit_discount = (
+				list_rate
+				- price_list_rate
+				+ (price_list_rate * discount_percentage / 100 or per_unit_discount)
+			)
+			discount_percentage = 0
+			price_list_rate = list_rate
+
 		# If ERPNext didn't calculate discount (validate_applied_rule=1),
 		# we need to fetch and apply it manually
 		if not discount_percentage and not per_unit_discount and applicable_rule_names:
